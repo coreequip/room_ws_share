@@ -613,3 +613,6 @@ function escapeHtml(str) {
 }
 
 main();
+// Reached only if every module linked and main() ran through: the boot guard
+// in index.html waits for this and repairs a stale cache when it never comes.
+window.dispatchEvent(new Event('roomshare:ready'));
