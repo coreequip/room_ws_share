@@ -1,13 +1,13 @@
 import { config } from './config.js?v=773889';
 import { detectLocale, createTranslator } from './i18n.js?v=25438a';
 import { generateRoomId, getRoomIdFromLocation, roomIdToHash } from './room-id.js?v=b0533e';
-import { Signaling } from './signaling.js?v=cd0bea';
-import { PeerManager } from './peers.js?v=94b314';
+import { Signaling } from './signaling.js?v=cf9b10';
+import { PeerManager } from './peers.js?v=d0cbca';
 import { IceServerProvider } from './turn.js?v=fab7f0';
 import { Ui } from './ui.js?v=5c214a';
 import { makeCursorLeave } from './paint-protocol.js?v=c25ffc';
 import { EventLog, StreamHealthTracker, formatDiagnosticsReport, formatClock } from './diagnostics.js?v=fdce96';
-import { RecoveryPolicy } from './recovery.js?v=9d2586';
+import { RecoveryPolicy } from './recovery.js?v=f12dd4';
 import { ScreenshotStore, screenshotFileName } from './screenshot.js?v=88e50e';
 import { validateName, detectClient, Roster, NAME_MAX_LENGTH } from './presence.js?v=c4a7d4';
 
@@ -16,7 +16,7 @@ const STATS_POLL_MS = 1000;
 const EVENT_DISPLAY_LIMIT = 15;
 // Values that mean something went wrong, highlighted in the event list so the
 // interesting line is findable at a glance.
-const BAD_EVENT_VALUES = new Set(['disconnected', 'failed', 'closed', 'stalled', 'silent', 'muted', 'offline', 'hidden', 'ended', 'error']);
+const BAD_EVENT_VALUES = new Set(['disconnected', 'failed', 'closed', 'stalled', 'silent', 'muted', 'offline', 'hidden', 'ended', 'error', 'relay']);
 const NAME_STORAGE_KEY = 'roomshare.name';
 const SHARING_EMOJI = '🖥️';
 
@@ -323,11 +323,12 @@ function main() {
     // exactly what happens when it presses F5 -- it rejoins, and we send it a
     // fresh offer -- only without the reload. The cooldown in the policy keeps
     // several viewers asking at once from rebuilding more than once.
-    signaling.on('restart', ({ from, streamId }) => {
+    signaling.on('restart', ({ from, streamId, relay: relayRequested = false }) => {
       if (!localStream || streamId !== localStreamId) return;
       if (!recovery.allow(from, streamId)) return;
       recoveryCount += 1;
       eventLog.add('recovery', { peer: shortId(from), value: 'rebuilt-on-request' });
+      escalateIfDue(from, streamId, { relayRequested });
       peers.addLateJoiner(from, localStreamId, localStream);
     });
 
@@ -456,12 +457,33 @@ function main() {
       recoveryCount += 1;
       if (streamId === localStreamId && localStream) {
         eventLog.add('recovery', { peer: shortId(peerId), value: 'rebuilt' });
+        escalateIfDue(peerId, streamId);
         peers.addLateJoiner(peerId, localStreamId, localStream);
       } else {
         eventLog.add('recovery', { peer: shortId(peerId), value: 'requested' });
-        signaling.sendRestart(peerId, streamId);
+        const relay = escalateIfDue(peerId, streamId);
+        signaling.sendRestart(peerId, streamId, { relay });
       }
     }
+  }
+
+  // Repeated rebuilds of one connection mean the direct path keeps dying, so
+  // from now on it goes through the TURN relay. The switch is logged once, at
+  // the moment it happens, so the diagnostics report shows why the candidate
+  // types suddenly read 'relay'.
+  function escalateIfDue(peerId, streamId, { relayRequested = false } = {}) {
+    const { relay, escalated } = recovery.noteRebuild(peerId, streamId, { relayRequested });
+    if (!relay) return false;
+    peers.useRelay(peerId, streamId);
+    if (escalated) {
+      eventLog.add('escalation', {
+        peer: shortId(peerId),
+        stream: shortId(streamId),
+        value: 'relay',
+        reason: relayRequested ? 'requested-by-peer' : 'repeated-rebuilds',
+      });
+    }
+    return true;
   }
 
   function memberRows() {

@@ -214,6 +214,62 @@ test('PeerManager builds connections with the ICE servers it resolves at connect
   }
 });
 
+const TURN_SERVERS = [
+  { urls: 'stun:stun.example:19302' },
+  { urls: ['turns:turn.room.ws:443?transport=tcp'], username: '999:abc', credential: 'sig' },
+];
+
+function sharingManager(iceServers) {
+  return new PeerManager({
+    resolveIceServers: async () => iceServers,
+    signaling: { on: () => {}, members: ['me', 'peer-1'], clientId: 'me', sendOffer: () => {} },
+  });
+}
+
+test('PeerManager connects without a transport policy by default', async () => {
+  const configs = [];
+  const restore = stubPeerConnection(configs);
+  try {
+    await sharingManager(TURN_SERVERS).addLateJoiner('peer-1', 'stream-1', { getTracks: () => [] });
+    assert.equal(configs[0].iceTransportPolicy, 'all');
+  } finally {
+    restore();
+  }
+});
+
+test('PeerManager rebuilds a connection marked for relay through TURN only', async () => {
+  const configs = [];
+  const restore = stubPeerConnection(configs);
+  const manager = sharingManager(TURN_SERVERS);
+  try {
+    manager.useRelay('peer-1', 'stream-1');
+    await manager.addLateJoiner('peer-1', 'stream-1', { getTracks: () => [] });
+    await manager.addLateJoiner('peer-2', 'stream-1', { getTracks: () => [] });
+    assert.equal(configs[0].iceTransportPolicy, 'relay');
+    assert.equal(configs[1].iceTransportPolicy, 'all');
+  } finally {
+    restore();
+  }
+});
+
+// Without a TURN server a relay-only connection has no candidates at all; a
+// flaky direct path is still better than none.
+test('PeerManager stays direct when relay is wanted but no TURN server is known', async () => {
+  const configs = [];
+  const restore = stubPeerConnection(configs);
+  const manager = sharingManager([{ urls: 'stun:stun.example:19302' }]);
+  const originalError = console.warn;
+  console.warn = () => {};
+  try {
+    manager.useRelay('peer-1', 'stream-1');
+    await manager.addLateJoiner('peer-1', 'stream-1', { getTracks: () => [] });
+    assert.equal(configs[0].iceTransportPolicy, 'all');
+  } finally {
+    console.warn = originalError;
+    restore();
+  }
+});
+
 const codec = (mimeType, sdpFmtpLine) => ({ mimeType, clockRate: 90000, sdpFmtpLine });
 const AV1 = codec('video/AV1', 'level-idx=5;profile=0;tier=0');
 const VP9_P2 = codec('video/VP9', 'profile-id=2');

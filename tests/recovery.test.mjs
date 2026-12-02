@@ -120,3 +120,57 @@ test('RecoveryPolicy.allow lets the first request through and blocks the rest un
   assert.equal(otherPeer, true);
   assert.equal(afterCooldown, true);
 });
+
+// A direct path that a firewall kills a few seconds into every connection
+// looks healthy each time ICE picks it, so plain rebuilds loop forever. Once
+// rebuilds pile up, the next ones go through the TURN relay instead.
+test('RecoveryPolicy.noteRebuild keeps the first rebuild direct', () => {
+  const policy = new RecoveryPolicy({ now: () => 0 });
+
+  assert.deepEqual(policy.noteRebuild('sharer', 'stream-1'), { relay: false, escalated: false });
+});
+
+test('RecoveryPolicy.noteRebuild escalates to relay on a repeated rebuild within the window', () => {
+  let clock = 0;
+  const policy = new RecoveryPolicy({ escalateAfter: 2, escalateWindowMs: 120000, now: () => clock });
+  policy.noteRebuild('sharer', 'stream-1');
+
+  clock = 16000;
+  const second = policy.noteRebuild('sharer', 'stream-1');
+  clock = 32000;
+  const third = policy.noteRebuild('sharer', 'stream-1');
+
+  assert.deepEqual(second, { relay: true, escalated: true });
+  assert.deepEqual(third, { relay: true, escalated: false });
+});
+
+test('RecoveryPolicy.noteRebuild does not count rebuilds that lie outside the window', () => {
+  let clock = 0;
+  const policy = new RecoveryPolicy({ escalateAfter: 2, escalateWindowMs: 120000, now: () => clock });
+  policy.noteRebuild('sharer', 'stream-1');
+
+  clock = 130000;
+  const later = policy.noteRebuild('sharer', 'stream-1');
+
+  assert.deepEqual(later, { relay: false, escalated: false });
+});
+
+test('RecoveryPolicy.noteRebuild escalates per connection, not per peer', () => {
+  const policy = new RecoveryPolicy({ escalateAfter: 2, now: () => 0 });
+  policy.noteRebuild('viewer-a', 'stream-1');
+  policy.noteRebuild('viewer-a', 'stream-1');
+
+  assert.deepEqual(policy.noteRebuild('viewer-b', 'stream-1'), { relay: false, escalated: false });
+});
+
+// The viewer usually notices first and says so in its restart request; the
+// sharer then follows straight away instead of counting on its own.
+test('RecoveryPolicy.noteRebuild escalates at once when the other side asks for relay', () => {
+  const policy = new RecoveryPolicy({ now: () => 0 });
+
+  const requested = policy.noteRebuild('viewer-a', 'stream-1', { relayRequested: true });
+  const next = policy.noteRebuild('viewer-a', 'stream-1', { relayRequested: true });
+
+  assert.deepEqual(requested, { relay: true, escalated: true });
+  assert.deepEqual(next, { relay: true, escalated: false });
+});

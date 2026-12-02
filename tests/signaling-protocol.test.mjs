@@ -58,3 +58,10 @@ test('makeRestart addresses the sharer of one specific stream', () => {
 test('isSignalingMessage recognizes share-restart', () => {
   assert.equal(isSignalingMessage(makeRestart('peer-2', 'stream-1')), true);
 });
+
+test('makeRestart carries the relay wish only when there is one', () => {
+  assert.deepEqual(makeRestart('peer-2', 'stream-1', { relay: true }), {
+    type: 'share-restart', to: 'peer-2', stream_id: 'stream-1', relay: true,
+  });
+  assert.equal('relay' in makeRestart('peer-2', 'stream-1', { relay: false }), false);
+});

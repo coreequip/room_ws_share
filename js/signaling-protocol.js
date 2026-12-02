@@ -20,8 +20,12 @@ export function makeStop(streamId) {
 
 // Sent by a viewer whose stream broke: only the sharer holds the media track,
 // so only the sharer can build a fresh connection for it.
-export function makeRestart(to, streamId) {
-  return { type: 'share-restart', to, stream_id: streamId };
+// `relay` asks the sharer to rebuild through the TURN relay: the viewer has
+// seen the direct path die repeatedly.
+export function makeRestart(to, streamId, { relay = false } = {}) {
+  const message = { type: 'share-restart', to, stream_id: streamId };
+  if (relay) message.relay = true;
+  return message;
 }
 
 // Broadcast to the whole room: who this client is, and whether it is sharing.

@@ -29,6 +29,10 @@ export function orderVideoCodecs(codecs, { av1LevelCapped = false } = {}) {
     : [...av1, ...highProfile, ...otherVp9, ...rest];
 }
 
+function hasTurnServer(iceServers) {
+  return iceServers.some(({ urls }) => [urls].flat().some((url) => /^turns?:/i.test(url)));
+}
+
 export class PeerManager {
   constructor({ resolveIceServers, signaling, onRemoteTrack, onConnectionStateChange, onTrackMuteChange, onPaintMessage, onPaintChannelStateChange }) {
     this.resolveIceServers = resolveIceServers;
@@ -42,6 +46,7 @@ export class PeerManager {
     this.pendingCandidates = new Map(); // `${peerId}:${streamId}` -> RTCIceCandidateInit[]
     this.statsHistory = new Map(); // `${peerId}:${streamId}` -> { bytes, timestamp } for bitrate deltas
     this.paintChannels = new Map(); // `${peerId}:${streamId}` -> RTCDataChannel
+    this.relayOnly = new Set(); // `${peerId}:${streamId}` whose direct path keeps dying
 
     signaling.on('offer', ({ from, streamId, sdp }) => this._handleOffer(from, streamId, sdp));
     signaling.on('answer', ({ from, streamId, sdp }) => this._handleAnswer(from, streamId, sdp));
@@ -57,6 +62,13 @@ export class PeerManager {
 
   async addLateJoiner(peerId, streamId, stream) {
     await this._createOutgoing(peerId, streamId, stream);
+  }
+
+  // Every later connection for this peer and stream is built relay-only. Set
+  // on both sides: the sharer for its offer, the viewer for its answer, so
+  // either one escalating is enough to keep the traffic off the direct path.
+  useRelay(peerId, streamId) {
+    this.relayOnly.add(`${peerId}:${streamId}`);
   }
 
   stopSharing(streamId) {
@@ -213,6 +225,9 @@ export class PeerManager {
     for (const key of this.paintChannels.keys()) {
       if (key.startsWith(prefix)) this.paintChannels.delete(key);
     }
+    for (const key of this.relayOnly) {
+      if (key.startsWith(prefix)) this.relayOnly.delete(key);
+    }
     this.connections.delete(peerId);
   }
 
@@ -231,6 +246,7 @@ export class PeerManager {
     this.pendingCandidates.delete(key);
     this.statsHistory.delete(key);
     this.paintChannels.delete(key);
+    this.relayOnly.delete(key);
   }
 
   // Resolved per connection rather than once at startup: TURN credentials
@@ -241,7 +257,7 @@ export class PeerManager {
     if (existingStreams && existingStreams.has(streamId)) {
       existingStreams.get(streamId).close();
     }
-    const pc = new RTCPeerConnection({ iceServers });
+    const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: this._transportPolicy(peerId, streamId, iceServers) });
     if (!this.connections.has(peerId)) this.connections.set(peerId, new Map());
     this.connections.get(peerId).set(streamId, pc);
 
@@ -255,6 +271,17 @@ export class PeerManager {
     pc.onconnectionstatechange = () => this.onConnectionStateChange(peerId, streamId, pc.connectionState);
 
     return pc;
+  }
+
+  _transportPolicy(peerId, streamId, iceServers) {
+    if (!this.relayOnly.has(`${peerId}:${streamId}`)) return 'all';
+    // Relay-only without a TURN server gathers no candidates at all; a flaky
+    // direct path is still better than none.
+    if (!hasTurnServer(iceServers)) {
+      console.warn('PeerManager: relay wanted but no TURN server available, staying direct');
+      return 'all';
+    }
+    return 'relay';
   }
 
   // A remote track reports 'mute' when the browser stops receiving media for
@@ -282,7 +309,13 @@ export class PeerManager {
 
   async _summarizeStats(peerId, streamId, pc) {
     const report = await pc.getStats();
-    const summary = { peerId, streamId, connectionState: pc.connectionState, iceConnectionState: pc.iceConnectionState };
+    const summary = {
+      peerId,
+      streamId,
+      connectionState: pc.connectionState,
+      iceConnectionState: pc.iceConnectionState,
+      iceTransportPolicy: pc.getConfiguration?.().iceTransportPolicy,
+    };
     let codecId = null;
     let localCandidateId = null;
     let remoteCandidateId = null;

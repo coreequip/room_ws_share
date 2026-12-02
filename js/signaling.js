@@ -1,5 +1,5 @@
 import { parsePresence } from './presence.js?v=c4a7d4';
-import { makeOffer, makeAnswer, makeIce, makeStop, makeRestart, makePresence, isAddressedTo, isSignalingMessage } from './signaling-protocol.js?v=e4652b';
+import { makeOffer, makeAnswer, makeIce, makeStop, makeRestart, makePresence, isAddressedTo, isSignalingMessage } from './signaling-protocol.js?v=5c6ea3';
 
 export class Signaling {
   constructor(room, clientId) {
@@ -21,7 +21,7 @@ export class Signaling {
       else if (message.type === 'share-answer') this._emit('answer', { from, streamId: message.stream_id, sdp: message.sdp });
       else if (message.type === 'share-ice') this._emit('ice', { from, streamId: message.stream_id, candidate: message.candidate });
       else if (message.type === 'share-stop') this._emit('stop', { from, streamId: message.stream_id });
-      else if (message.type === 'share-restart') this._emit('restart', { from, streamId: message.stream_id });
+      else if (message.type === 'share-restart') this._emit('restart', { from, streamId: message.stream_id, ...(message.relay === true ? { relay: true } : {}) });
     });
 
     // Fires on the first subscribe and again after every reconnect, which is
@@ -56,8 +56,8 @@ export class Signaling {
     this.room.drone.publish({ room: this.room.name, message: makeIce(to, streamId, candidate), no_echo: true });
   }
 
-  sendRestart(to, streamId) {
-    this.room.drone.publish({ room: this.room.name, message: makeRestart(to, streamId), no_echo: true });
+  sendRestart(to, streamId, { relay = false } = {}) {
+    this.room.drone.publish({ room: this.room.name, message: makeRestart(to, streamId, { relay }), no_echo: true });
   }
 
   sendPresence(presence, options) {
