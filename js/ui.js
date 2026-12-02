@@ -74,6 +74,7 @@ export class Ui {
     this.nameErrorEl = root.querySelector('[data-role="name-error"]');
     this.nameModalCloseButton = root.querySelector('[data-role="name-modal-close"]');
     this.infoCopyButton = root.querySelector('[data-role="info-copy-button"]');
+    this.infoVersionEl = root.querySelector('[data-role="info-version"]');
     this.infoModalCloseButton = root.querySelector('[data-role="info-modal-close"]');
     this.memberWidgetCountEl = root.querySelector('[data-role="member-widget-count"]');
     this.memberWidgetStatusEl = root.querySelector('[data-role="member-widget-status"]');
@@ -238,6 +239,11 @@ export class Ui {
   _setNameError(text) {
     this.nameErrorEl.textContent = text;
     this.nameInput.classList.toggle('is-invalid', text !== '');
+  }
+
+  // In the dialog header so it is on any screenshot of the dialog.
+  setVersion(version) {
+    this.infoVersionEl.textContent = `v ${version}`;
   }
 
   setInfoCopied(isCopied) {

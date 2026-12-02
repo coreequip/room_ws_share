@@ -81,6 +81,12 @@
   gap: 8px;
 }
 
+.info-version {
+  color: var(--color-text-muted);
+  font-family: monospace;
+  font-size: 0.85em;
+}
+
 .info-events {
   border-top: var(--border-subtle);
   padding-top: 10px;

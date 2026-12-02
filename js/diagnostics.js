@@ -114,9 +114,10 @@ function formatFields(fields) {
 
 // Deliberately untranslated: the report is written by whoever hits the problem
 // and read by whoever debugs it, often on differently localized browsers.
-export function formatDiagnosticsReport({ events, stats, generatedAt, userAgent, recoveries = 0, members = [] }) {
+export function formatDiagnosticsReport({ events, stats, generatedAt, userAgent, recoveries = 0, members = [], version = 'unknown' }) {
   const lines = [
     'roomshare diagnostics',
+    `version: ${version}`,
     `generated: ${formatTimestamp(generatedAt)}`,
     `userAgent: ${userAgent}`,
     `recoveries: ${recoveries}`,

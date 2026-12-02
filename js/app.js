@@ -4,9 +4,10 @@ import { generateRoomId, getRoomIdFromLocation, roomIdToHash } from './room-id.j
 import { Signaling } from './signaling.js?v=cf9b10';
 import { PeerManager } from './peers.js?v=d0cbca';
 import { IceServerProvider } from './turn.js?v=fab7f0';
-import { Ui } from './ui.js?v=5c214a';
+import { Ui } from './ui.js?v=5a7141';
 import { makeCursorLeave } from './paint-protocol.js?v=c25ffc';
-import { EventLog, StreamHealthTracker, formatDiagnosticsReport, formatClock } from './diagnostics.js?v=fdce96';
+import { EventLog, StreamHealthTracker, formatDiagnosticsReport, formatClock } from './diagnostics.js?v=083305';
+import { loadVersion } from './version.js?v=b2e432';
 import { RecoveryPolicy } from './recovery.js?v=f12dd4';
 import { ScreenshotStore, screenshotFileName } from './screenshot.js?v=88e50e';
 import { validateName, detectClient, Roster, NAME_MAX_LENGTH } from './presence.js?v=c4a7d4';
@@ -70,6 +71,7 @@ function main() {
   const screenshots = new ScreenshotStore();
   const mutedTracks = new Set(); // `${peerId}:${streamId}` of remote tracks that report no incoming media
   let recoveryCount = 0;
+  let version = 'unknown';
   const shortId = (id) => (id ? String(id).slice(0, 8) : '?');
   const client = detectClient(navigator.userAgent, { isBrave: 'brave' in navigator, maxTouchPoints: navigator.maxTouchPoints });
   const roster = new Roster();
@@ -97,6 +99,11 @@ function main() {
     onInfoModalClose: () => closeInfoModal(),
     onEditNameClick: () => askForName({ cancellable: true }),
     onVideoPlayError: (err) => eventLog.add('video-play', { value: err.name }),
+  });
+  ui.setVersion(version);
+  loadVersion().then((loaded) => {
+    version = loaded;
+    ui.setVersion(version);
   });
   ui.setConnecting(true);
   ui.setShareBusy(true);
@@ -504,6 +511,7 @@ function main() {
       generatedAt: Date.now(),
       userAgent: navigator.userAgent,
       recoveries: recoveryCount,
+      version,
     });
     navigator.clipboard.writeText(report);
     ui.setInfoCopied(true);

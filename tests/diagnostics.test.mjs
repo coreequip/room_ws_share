@@ -199,3 +199,9 @@ test('formatDiagnosticsReport lists the room members with their client', () => {
 
   assert.match(report, /members \(2\):\n- peer=abc12345 name=Baxter browser=Brave os=macOS sharing=true self=true\n- peer=def67890\n/);
 });
+
+test('formatDiagnosticsReport names the deployed version', () => {
+  const report = formatDiagnosticsReport({ events: [], stats: [], generatedAt: 0, userAgent: 'x', version: '2220571a' });
+
+  assert.match(report, /^roomshare diagnostics\nversion: 2220571a\n/);
+});
